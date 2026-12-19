@@ -1,0 +1,338 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isValidUserSettings(s) {
+      return s is map
+        && s.keys().hasAll([
+          'theme', 'language', 'defaultLandingPage', 'chatLayout',
+          'responseStyle', 'explanationLevel', 'codeExplanation',
+          'autoIncludePlacement', 'includeComments', 'askClarifyingQuestions',
+          'preferredCodingStyle', 'enterToSend', 'showTimestamps',
+          'codeBlockTheme', 'memoryEnabled', 'autoExtractMemory',
+          'robloxExperience', 'currentProjects', 'preferredScriptingStyle',
+          'preferredExplanationStyle', 'devNotes'
+        ])
+        && s.keys().hasOnly([
+          'theme', 'language', 'defaultLandingPage', 'chatLayout',
+          'responseStyle', 'explanationLevel', 'codeExplanation',
+          'autoIncludePlacement', 'includeComments', 'askClarifyingQuestions',
+          'preferredCodingStyle', 'enterToSend', 'showTimestamps',
+          'codeBlockTheme', 'memoryEnabled', 'autoExtractMemory',
+          'robloxExperience', 'currentProjects', 'preferredScriptingStyle',
+          'preferredExplanationStyle', 'devNotes'
+        ])
+        && s.theme in ['dark', 'light', 'system']
+        && s.language is string && s.language.size() <= 40
+        && s.defaultLandingPage in ['chat', 'explore', 'agents', 'workspace']
+        && s.chatLayout in ['comfortable', 'compact']
+        && s.responseStyle in ['concise', 'balanced', 'detailed']
+        && s.explanationLevel in ['beginner', 'intermediate', 'advanced']
+        && s.codeExplanation in ['always', 'requested', 'never']
+        && s.autoIncludePlacement is bool
+        && s.includeComments is bool
+        && s.askClarifyingQuestions is bool
+        && s.preferredCodingStyle is string && s.preferredCodingStyle.size() <= 80
+        && s.enterToSend is bool
+        && s.showTimestamps is bool
+        && s.codeBlockTheme in ['modern-dark', 'midnight', 'minimalist']
+        && s.memoryEnabled is bool
+        && s.autoExtractMemory is bool
+        && s.robloxExperience is string && s.robloxExperience.size() <= 60
+        && s.currentProjects is string && s.currentProjects.size() <= 1500
+        && s.preferredScriptingStyle is string && s.preferredScriptingStyle.size() <= 300
+        && s.preferredExplanationStyle is string && s.preferredExplanationStyle.size() <= 300
+        && s.devNotes is string && s.devNotes.size() <= 1500;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'robloxHandle', 'photoURL', 'settings', 'favoriteAgentIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'robloxHandle', 'photoURL', 'settings', 'favoriteAgentIds', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.robloxHandle is string && data.robloxHandle.size() <= 60
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && isValidUserSettings(data.settings)
+        && data.favoriteAgentIds is list && data.favoriteAgentIds.size() <= 50
+        && (data.favoriteAgentIds.size() == 0 || data.favoriteAgentIds[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatThread(data, chatId) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'agentId', 'agentName', 'lastMessagePreview', 'messageCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'agentId', 'agentName', 'lastMessagePreview', 'messageCount', 'createdAt', 'updatedAt'])
+        && data.id == chatId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.agentId is string && data.agentId.size() >= 1 && data.agentId.size() <= 128
+        && data.agentName is string && data.agentName.size() >= 1 && data.agentName.size() <= 80
+        && data.lastMessagePreview is string && data.lastMessagePreview.size() <= 240
+        && data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 5000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, chatId, messageId) {
+      return data.keys().hasAll(['id', 'chatId', 'ownerId', 'role', 'content', 'agentId', 'attachments', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'chatId', 'ownerId', 'role', 'content', 'agentId', 'attachments', 'createdAt', 'updatedAt'])
+        && data.id == messageId
+        && isValidId(data.id)
+        && data.chatId == chatId
+        && isValidId(data.chatId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() <= 120000
+        && data.agentId is string && data.agentId.size() <= 128
+        && data.attachments is list && data.attachments.size() <= 5
+        && (data.attachments.size() == 0 || data.attachments[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgent(data, agentId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'ownerName', 'name', 'icon', 'accentColor',
+          'description', 'instructions', 'personality', 'specialization',
+          'welcomeMessage', 'examplePrompts', 'knowledgeFiles', 'visibility',
+          'usageCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'ownerName', 'name', 'icon', 'accentColor',
+          'description', 'instructions', 'personality', 'specialization',
+          'welcomeMessage', 'examplePrompts', 'knowledgeFiles', 'visibility',
+          'usageCount', 'createdAt', 'updatedAt'
+        ])
+        && data.id == agentId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 40
+        && data.accentColor is string && data.accentColor.size() >= 1 && data.accentColor.size() <= 32
+        && data.description is string && data.description.size() <= 400
+        && data.instructions is string && data.instructions.size() >= 1 && data.instructions.size() <= 12000
+        && data.personality is string && data.personality.size() <= 200
+        && data.specialization is string && data.specialization.size() <= 120
+        && data.welcomeMessage is string && data.welcomeMessage.size() <= 600
+        && data.examplePrompts is list && data.examplePrompts.size() <= 6
+        && (data.examplePrompts.size() == 0 || data.examplePrompts[0] is string)
+        && data.knowledgeFiles is list && data.knowledgeFiles.size() <= 5
+        && (data.knowledgeFiles.size() == 0 || data.knowledgeFiles[0] is map)
+        && data.visibility in ['private', 'public']
+        && data.usageCount is int && data.usageCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemory(data, memoryId) {
+      return data.keys().hasAll(['id', 'ownerId', 'category', 'title', 'content', 'sourceChatId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'category', 'title', 'content', 'sourceChatId', 'createdAt', 'updatedAt'])
+        && data.id == memoryId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.category in ['game', 'structure', 'style', 'debug', 'detail']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 1500
+        && data.sourceChatId is string && data.sourceChatId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScript(data, scriptId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'scriptType', 'explorerPath', 'code', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'scriptType', 'explorerPath', 'code', 'order', 'createdAt', 'updatedAt'])
+        && data.id == scriptId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.scriptType in ['Script', 'LocalScript', 'ModuleScript']
+        && data.explorerPath is string && data.explorerPath.size() <= 200
+        && data.code is string && data.code.size() <= 200000
+        && data.order is int && data.order >= 0 && data.order <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isChatOwner(chatId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid;
+    }
+
+    // Users Collection (strictly owner-isolated)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'robloxHandle', 'photoURL', 'settings', 'favoriteAgentIds', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // Chats Collection
+    match /chats/{chatId} {
+      allow get: if isSignedIn() && isValidId(chatId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(chatId)
+        && isValidChatThread(incoming(), chatId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(chatId)
+        && existing().ownerId == request.auth.uid
+        && isValidChatThread(incoming(), chatId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'lastMessagePreview', 'messageCount', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'agentId', 'agentName', 'lastMessagePreview', 'messageCount', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'messageCount', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['agentId', 'agentName', 'updatedAt'])
+        );
+      allow delete: if isVerified() && isValidId(chatId) && existing().ownerId == request.auth.uid;
+
+      // Messages Subcollection (Master Gate)
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(chatId) && isValidId(messageId) && existing().ownerId == request.auth.uid && isChatOwner(chatId);
+        allow list: if isSignedIn() && isValidId(chatId) && existing().ownerId == request.auth.uid && isChatOwner(chatId);
+        allow create: if isVerified()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming(), chatId, messageId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/chats/$(chatId))
+          && isChatOwner(chatId);
+        allow update: if isVerified()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && existing().ownerId == request.auth.uid
+          && isChatOwner(chatId)
+          && isValidChatMessage(incoming(), chatId, messageId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().id == existing().id
+          && incoming().chatId == existing().chatId
+          && incoming().role == existing().role
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'attachments', 'updatedAt']);
+        allow delete: if isVerified() && isValidId(chatId) && isValidId(messageId) && existing().ownerId == request.auth.uid && isChatOwner(chatId);
+      }
+    }
+
+    // Agents Collection
+    match /agents/{agentId} {
+      allow get: if isSignedIn() && isValidId(agentId) && (existing().visibility == 'public' || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && (existing().visibility == 'public' || existing().ownerId == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(agentId)
+        && isValidAgent(incoming(), agentId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(agentId)
+        && existing().ownerId == request.auth.uid
+        && isValidAgent(incoming(), agentId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'icon', 'accentColor', 'description', 'instructions',
+          'personality', 'specialization', 'welcomeMessage', 'examplePrompts',
+          'knowledgeFiles', 'visibility', 'usageCount', 'ownerName', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(agentId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Memories Collection
+    match /memories/{memoryId} {
+      allow get: if isSignedIn() && isValidId(memoryId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(memoryId)
+        && isValidMemory(incoming(), memoryId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(memoryId)
+        && existing().ownerId == request.auth.uid
+        && isValidMemory(incoming(), memoryId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['category', 'title', 'content', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(memoryId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Scripts Collection (Script Workspace)
+    match /scripts/{scriptId} {
+      allow get: if isSignedIn() && isValidId(scriptId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(scriptId)
+        && isValidScript(incoming(), scriptId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(scriptId)
+        && existing().ownerId == request.auth.uid
+        && isValidScript(incoming(), scriptId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'scriptType', 'explorerPath', 'code', 'order', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(scriptId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

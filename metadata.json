@@ -1,0 +1,8 @@
+{
+  "name": "Klyro",
+  "description": "Klyro — The Ultimate Roblox AI Development Platform for Luau scripting, debugging, custom agents, and Studio architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
